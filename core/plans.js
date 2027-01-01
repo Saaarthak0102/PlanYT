@@ -167,13 +167,76 @@ async function validateAndFixPlansState() {
 }
 
 /**
- * v1.4 migration: the legacy 'planData' key could overwrite fresher data; drop it.
+ * v1.4 migration: migrate legacy 'planData' into 'playlistPlans' before removing it.
+ * Never deletes 'planData' until it is confirmed present in 'playlistPlans'.
  */
 async function migrateLegacyStorage() {
   try {
     const legacy = await getFromStorage('planData');
-    if (legacy !== undefined) {
+    if (legacy === undefined) return;
+
+    const legacyPlan = legacy && Array.isArray(legacy.plan) ? legacy.plan : null;
+    if (!legacyPlan || legacyPlan.length === 0) {
       await removeFromStorage('planData');
+      return;
+    }
+
+    const plansData = await getPlansData();
+    const existingPlans = Array.isArray(plansData.plans) ? plansData.plans : [];
+    const legacyMeta = legacy.playlistData || {};
+    const legacyUrl = legacyMeta.url || legacyMeta.id || '';
+    const legacyPlaylistId = PlanYTProgress.playlistIdFromUrl(legacyUrl);
+    const legacyTitle = legacyMeta.title || 'Saved Plan';
+
+    const alreadyExists = existingPlans.some(p => {
+      const pPlaylistId = PlanYTProgress.playlistIdFromUrl(p.playlistUrl || '');
+      if (legacyPlaylistId && pPlaylistId && legacyPlaylistId === pPlaylistId) {
+        return true;
+      }
+      if (legacyUrl && p.playlistUrl && legacyUrl === p.playlistUrl) {
+        return true;
+      }
+      return p.title === legacyTitle &&
+        Array.isArray(p.planData) &&
+        p.planData.length === legacyPlan.length;
+    });
+
+    if (alreadyExists) {
+      await removeFromStorage('planData');
+      return;
+    }
+
+    const migratedMode = legacy.mode || 'custom';
+    const migratedPlan = {
+      id: generatePlanId(),
+      title: legacyTitle,
+      playlistUrl: legacyUrl,
+      totalVideos: legacyMeta.videoCount || legacyPlan.reduce((sum, day) => {
+        return sum + (Array.isArray(day.videos) ? day.videos.length : 0);
+      }, 0),
+      dailyMinutes: migratedMode === 'video-by-video' ? null : (legacy.dailyWatchTime || null),
+      playbackSpeed: migratedMode === 'video-by-video' ? null : (legacy.playbackSpeed || 1.0),
+      mode: migratedMode,
+      videosPerDay: migratedMode === 'video-by-video' ? 1 : ((legacyPlan[0] && Array.isArray(legacyPlan[0].videos)) ? legacyPlan[0].videos.length : 0),
+      createdAt: Date.now(),
+      totalDays: legacyPlan.length,
+      progress: deriveProgressFromPlanData(legacyPlan),
+      planData: legacyPlan
+    };
+
+    const nextPlansData = {
+      ...plansData,
+      plans: [...existingPlans, migratedPlan],
+      activePlanId: plansData.activePlanId || migratedPlan.id
+    };
+
+    await savePlansData(nextPlansData);
+
+    const verified = await getPlansData();
+    if (verified && Array.isArray(verified.plans) && verified.plans.some(p => p.id === migratedPlan.id)) {
+      await removeFromStorage('planData');
+    } else {
+      console.error('Legacy storage migration verification failed; keeping planData.');
     }
   } catch (error) {
     console.error('Legacy storage migration failed:', error);

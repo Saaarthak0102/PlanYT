@@ -581,13 +581,11 @@ async function loadAndDisplayPlans() {
     }
 
     renderPlansList(appState.plansCache, appState.currentPlanId);
-    showSection(elements.plansSection);
   } catch (error) {
     console.error('Error loading plans:', error);
     appState.plansCache = [];
     clearActivePlanUI();
     renderPlansList([], null);
-    showSection(elements.plansSection);
   }
 }
 
@@ -653,7 +651,9 @@ async function handlePlanSelect(planId) {
     const fresh = await getPlanById(planId);
     if (!fresh) {
       showError('Plan not found');
+      appState.dashboardOpen = false;
       await loadAndDisplayPlans();
+      renderUI();
       return;
     }
     await setActivePlan(planId);
@@ -685,8 +685,8 @@ async function handlePlanDelete(planId) {
       appState.currentPlanId = result.activePlanId;
       appState.plan = [];
       appState.playlistData = null;
+      appState.dashboardOpen = false;
     }
-    appState.dashboardOpen = false;
 
     await loadAndDisplayPlans();
     renderUI();
@@ -726,16 +726,19 @@ function renderDashboard() {
   } else {
     const day = appState.plan[next.dayIndex];
     const dayStarted = day.videos.some(v => v.completed);
+    const playlistId = extractPlaylistId(data.url);
+    const startUrl = PlanYTProgress.segmentUrl(next.segment, playlistId) || data.url || null;
     elements.startDayBtn.textContent = `${dayStarted ? 'Continue' : 'Start'} Day ${day.day}`;
-    elements.startDayBtn.disabled = false;
+    elements.startDayBtn.disabled = !startUrl;
   }
 }
 
 function handleStartDay() {
   const next = PlanYTProgress.nextSegment(appState.plan);
   if (!next) return;
-  const playlistId = extractPlaylistId(appState.playlistData && appState.playlistData.url);
-  const url = PlanYTProgress.segmentUrl(next.segment, playlistId);
+  const playlistUrl = appState.playlistData && appState.playlistData.url;
+  const playlistId = extractPlaylistId(playlistUrl);
+  const url = PlanYTProgress.segmentUrl(next.segment, playlistId) || playlistUrl;
   if (url) chrome.tabs.create({ url });
 }
 
@@ -939,7 +942,10 @@ function showSuccessScreen() {
   hideSection(elements.playlistSection);
   hideSection(elements.resultsSection);
   hideSection(elements.progressSection);
+  hideSection(elements.modePickerSection);
   hideSection(elements.plannerInputSection);
+  hideSection(elements.speedPickerSection);
+  hideSection(elements.confirmSection);
   hideSection(elements.planSection);
   hideSection(elements.loadingIndicator);
   hideSection(elements.dashboardSection);

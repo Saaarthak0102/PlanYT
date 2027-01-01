@@ -107,10 +107,17 @@
 
     let totalVideos = 0;
     let completedVideos = 0;
-    Object.keys(videoTotals).forEach(id => {
-      totalVideos += 1;
-      if (videoTotals[id] > 0 && (videoDone[id] || 0) >= videoTotals[id] - 0.001) completedVideos += 1;
-    });
+    const videoIds = Object.keys(videoTotals);
+    if (videoIds.length > 0) {
+      videoIds.forEach(id => {
+        totalVideos += 1;
+        if (videoTotals[id] > 0 && (videoDone[id] || 0) >= videoTotals[id] - 0.001) completedVideos += 1;
+      });
+    } else {
+      // Legacy plans created before video IDs were stored on segments
+      totalVideos = totalSegments;
+      completedVideos = completedSegments;
+    }
 
     const percent = totalMinutes > 0
       ? Math.round((doneMinutes / totalMinutes) * 100)
